@@ -1,0 +1,77 @@
+import { assetUrl } from '@/utils/assets';
+import { FALLBACK_REELS } from '@/utils/fallbackData';
+import { useRef, useEffect } from 'react';
+import { Icon } from '@/components/icons/Icons';
+import useUiStore from '@/stores/uiStore';
+
+function reelSrc(val) {
+  if (!val) return undefined;
+  if (typeof val === 'string') return val;
+  return assetUrl(val) || undefined;
+}
+
+function Reel({ reel }) {
+  const videoRef = useRef(null);
+  const openModal = useUiStore((state) => state.openModal);
+  const openReel = () => openModal('video', reel);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        entries[0].isIntersecting ? video.play().catch(() => {}) : video.pause();
+      },
+      { threshold: 0.5 },
+    );
+    obs.observe(video);
+    return () => obs.disconnect();
+  }, []);
+
+  return (
+    <div className="reel" role="button" tabIndex={0} aria-label={reel.caption} onClick={openReel}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        openReel();
+      }}>
+      <video
+        ref={videoRef}
+        src={reelSrc(reel.video)}
+        poster={reelSrc(reel.poster)}
+        muted
+        loop
+        playsInline
+        preload="none"
+      />
+      <div className="rh">
+        <img src="/assets/img/icon-192.png" alt="" />
+        blumaqdiamonds
+      </div>
+      <div className="rf">{reel.caption}</div>
+    </div>
+  );
+}
+
+export default function ReelsStrip({ videos = [] } = {}) {
+  const items = videos.length > 0 ? videos : FALLBACK_REELS;
+
+  return (
+    <section className="sec">
+      <div className="wrap shr" data-up>
+        <div>
+          <span className="k">@blumaqdiamonds</span>
+          <h2>Watch the <em>sparkle</em></h2>
+        </div>
+        <a className="lnk" href="#">
+          Follow us <Icon name="arr" className="s" />
+        </a>
+      </div>
+      <div className="reels">
+        {items.map((r) => (
+          <Reel key={r._id} reel={r} />
+        ))}
+      </div>
+    </section>
+  );
+}

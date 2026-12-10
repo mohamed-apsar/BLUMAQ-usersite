@@ -1,0 +1,610 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Icon } from '@/components/icons/Icons';
+import { formatPrice } from '@/utils/format';
+import { assetUrl } from '@/utils/assets';
+import useUiStore from '@/stores/uiStore';
+import useWishlistStore from '@/stores/wishlistStore';
+import useCartStore from '@/stores/cartStore';
+import { storage } from '@/utils/storage';
+import api from '@/api/client';
+import { getLenis } from '@/hooks/useLenis';
+
+const WA = 'https://wa.me/918807360600?text=';
+
+export default function Modal() {
+  const modal = useUiStore((s) => s.modal);
+  const modalData = useUiStore((s) => s.modalData);
+  const closeModal = useUiStore((s) => s.closeModal);
+  const panelRef = useRef(null);
+
+  useEffect(() => {
+    if (!modal) return;
+    const lenis = getLenis();
+    const oldOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    lenis?.stop();
+    return () => {
+      document.body.style.overflow = oldOverflow;
+      lenis?.start();
+    };
+  }, [modal]);
+
+  useEffect(() => {
+    function onKey(e) { if (e.key === 'Escape') closeModal(); }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [closeModal]);
+
+  if (!modal) return null;
+
+  if (modal === 'video') {
+    return (
+      <>
+        <div className="ov open" onClick={closeModal} />
+        <div className="modal open vid" role="dialog" aria-modal="true" aria-label="Watch reel">
+          <div className="mb">
+            <button type="button" className="mx" onClick={closeModal} aria-label="Close"
+              style={{ position: 'absolute', zIndex: 3, top: 10, right: 10, background: 'rgba(0,0,0,.4)' }}>
+              <Icon name="x" className="s" />
+            </button>
+            <video src={assetUrl(modalData?.video) || undefined} poster={assetUrl(modalData?.poster) || undefined}
+              autoPlay loop playsInline controls />
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  const wide = ['wish', 'sizer', 'quickview'].includes(modal);
+
+  return (
+    <>
+      <div className="ov open" onClick={closeModal} />
+      <div className={`modal open pan-${modal}${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={modalTitle(modal)} ref={panelRef}>
+        <div className="mh">
+          <h3>{modalTitle(modal)}</h3>
+          <button className="mx" onClick={closeModal} aria-label="Close">
+            <Icon name="x" />
+          </button>
+        </div>
+        <div className="mb">
+          <ModalContent modal={modal} data={modalData} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function modalTitle(name) {
+  const titles = {
+    login: 'Account',
+    wish: 'Wishlist',
+    vcall: 'Book a video call',
+    sizer: 'Ring size guide',
+    pin: 'Check delivery',
+    enquiry: 'Enquire',
+    quickview: 'Quick view',
+    voucher: 'Apply voucher',
+    gift: 'Gift message',
+    share: 'Share this design',
+  };
+  return titles[name] || '';
+}
+
+function ModalContent({ modal, data }) {
+  switch (modal) {
+    case 'wish': return <WishlistPanel />;
+    case 'login': return <LoginPanel />;
+    case 'vcall': return <VideoCallPanel data={data} />;
+    case 'sizer': return <RingSizerPanel />;
+    case 'pin': return <PincodePanel />;
+    case 'enquiry': return <EnquiryPanel data={data} />;
+    case 'quickview': return <QuickViewPanel data={data} />;
+    case 'voucher': return <VoucherPanel />;
+    case 'gift': return <GiftPanel />;
+    case 'share': return <SharePanel data={data} />;
+    default: return null;
+  }
+}
+
+function SharePanel({ data }) {
+  const showToast = useUiStore((s) => s.showToast);
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(data.url);
+      showToast('Link copied');
+    } catch {
+      showToast('Copy: ' + data.url);
+    }
+  }
+
+  return (
+    <>
+      <div className="pv">
+        {data.image && <img src={data.image} alt="" />}
+        <div><b>{data.name}</b><small>{data.sku} · {formatPrice(data.pricePaise)}</small></div>
+      </div>
+      <div className="buy2">
+        <a className="w" target="_blank" rel="noopener noreferrer"
+          href={WA + encodeURIComponent(`${data.name} — ${data.url}`)}>
+          <Icon name="wa" className="s" />WhatsApp
+        </a>
+        <a target="_blank" rel="noopener noreferrer"
+          href={'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(data.url)}>Facebook</a>
+        <button type="button" onClick={copyLink}><Icon name="copy" className="s" />Copy link</button>
+      </div>
+    </>
+  );
+}
+
+/* ---------- Wishlist ---------- */
+function WishlistPanel() {
+  const items = useWishlistStore((s) => s.items);
+  const toggle = useWishlistStore((s) => s.toggle);
+  const showToast = useUiStore((s) => s.showToast);
+  const [products, setProducts] = useState({});
+
+  useEffect(() => {
+    items.forEach((code) => {
+      if (products[code]) return;
+      api.get(`/products/${code}`)
+        .then((res) => {
+          const p = res.data?.data;
+          if (p) setProducts((prev) => ({ ...prev, [code]: p }));
+        })
+        .catch(() => {});
+    });
+  }, [items, products]);
+
+  if (items.length === 0) {
+    return (
+      <div className="ok" style={{ padding: '30px 16px', textAlign: 'center' }}>
+        <div className="tick"><Icon name="heart" /></div>
+        <h3>No favourites yet</h3>
+        <p>Tap the heart on any design to save it here.</p>
+        <Link className="btn gold bl" to="/shop" onClick={() => useUiStore.getState().closeModal()}>Start shopping</Link>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ padding: 16 }}>
+      <p className="mute" style={{ fontSize: 13, marginBottom: 12 }}>{items.length} saved design{items.length === 1 ? '' : 's'}</p>
+      {items.map((code) => {
+        const p = products[code];
+        if (!p) return <div key={code} className="mute" style={{ padding: '8px 0', fontSize: 13 }}>{code} — loading…</div>;
+        const imgSrc = assetUrl(p.thumbnail?.asset || p.thumbnail || p.images?.[0]?.asset || p.images?.[0], 's');
+        return (
+          <div key={code} style={{ display: 'flex', gap: 12, padding: '8px 0', borderBottom: '1px solid var(--line, #eee)', alignItems: 'center' }}>
+            <Link to={`/product/${p.slug || p.sku}`} onClick={() => useUiStore.getState().closeModal()} style={{ flex: '0 0 60px' }}>
+              <img src={imgSrc} alt="" style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 8 }} />
+            </Link>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <b style={{ fontSize: 13 }}>{p.name}</b>
+              <div style={{ fontSize: 13 }}>{formatPrice(p.pricePaise || 0)}</div>
+            </div>
+            <button style={{ color: 'var(--err, red)', fontSize: 12 }} onClick={() => { toggle(code); showToast('Removed from wishlist'); }}>Remove</button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---------- Login ---------- */
+function LoginPanel() {
+  const navigate = useNavigate();
+  const closeModal = useUiStore((s) => s.closeModal);
+  const showToast = useUiStore((s) => s.showToast);
+  const syncWishlist = useWishlistStore((s) => s.syncRemote);
+  const [register, setRegister] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [values, setValues] = useState({ name: '', email: '', mobile: '', password: '' });
+  const [error, setError] = useState('');
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setError(''); setBusy(true);
+    try {
+      // Ensure the guest session exists and combine its persisted cart with local items
+      // before authentication changes /customer/cart to the account owner.
+      try {
+        const guestResponse = await api.get('/customer/cart');
+        const combined = new Map(useCartStore.getState().items.map((item) => [item.k, item]));
+        for (const row of guestResponse.data?.data?.items || []) {
+          const code = row.product?.sku || row.product?.slug;
+          if (!code) continue;
+          const pur = row.purity || '18 KT'; const size = row.size || ''; const col = row.colour || 'Yellow';
+          const diamondQuality = row.diamondQuality || 'GH-SI';
+          const key = [code, pur, size, col, diamondQuality].join('|');
+          const localItem = combined.get(key);
+          combined.set(key, { k: key, c: code, pur, size, col, diamondQuality, q: Math.max(localItem?.q || 0, row.qty || 1) });
+        }
+        const guestItems = await Promise.all([...combined.values()].map(async (item) => {
+          try {
+            const product = (await api.get(`/products/${encodeURIComponent(item.c)}`)).data?.data;
+            return product?._id ? { product: product._id, purity: item.pur, colour: item.col, diamondQuality: item.diamondQuality || 'GH-SI', size: item.size, qty: item.q } : null;
+          } catch { return null; }
+        }));
+        await api.put('/customer/cart', { items: guestItems.filter(Boolean) });
+        useCartStore.getState().replaceItems([...combined.values()]);
+      } catch { /* Authentication remains available when guest cart sync is unavailable. */ }
+
+      if (register) await api.post('/customer/register', { name: values.name.trim(), email: values.email.trim(), phone: values.mobile || undefined, password: values.password });
+      const response = await api.post('/customer/login', { email: values.email.trim(), password: values.password });
+      storage.set('user', { id: response.data.data.id, name: response.data.data.name, email: response.data.data.email, m: response.data.data.phone || '' });
+      await api.post('/customer/cart/merge', {}).catch(() => {});
+      try {
+        const accountCart = await api.get('/customer/cart');
+        const remoteItems = (accountCart.data?.data?.items || []).filter((row) => row.product?.sku || row.product?.slug).map((row) => {
+          const code = row.product.sku || row.product.slug;
+          const pur = row.purity || '18 KT'; const size = row.size || ''; const col = row.colour || 'Yellow';
+          const diamondQuality = row.diamondQuality || 'GH-SI';
+          return { k: [code, pur, size, col, diamondQuality].join('|'), c: code, pur, size, col, diamondQuality, q: row.qty || 1 };
+        });
+        useCartStore.getState().replaceItems(remoteItems);
+      } catch { /* Preserve local items if the account cart cannot be reloaded. */ }
+      await syncWishlist();
+      closeModal();
+      navigate('/account');
+      showToast(register ? 'Your account is ready' : 'You are logged in');
+    } catch (err) { setError(err?.response?.data?.error?.message || err?.message || 'Unable to sign in.'); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div style={{ padding: 16 }}>
+      <p className="mute" style={{ marginBottom: 14, fontSize: 13 }}>{register ? 'Create your Blumaq customer account.' : 'Sign in to your Blumaq account.'}</p>
+      <form noValidate onSubmit={handleSubmit}>
+        {register && <ModalField name="name" label="Full name" type="text" placeholder="Your name" value={values.name} onChange={(e) => setValues({ ...values, name: e.target.value })} />}
+        <ModalField name="email" label="Email" type="email" placeholder="you@email.com" value={values.email} onChange={(e) => setValues({ ...values, email: e.target.value })} />
+        {register && <ModalField name="mobile" label="Mobile number (optional)" type="tel" placeholder="10-digit mobile" prefix="+91" inputMode="numeric" value={values.mobile} onChange={(e) => setValues({ ...values, mobile: e.target.value.replace(/\D/g, '').slice(-10) })} />}
+        <ModalField name="password" label="Password" type="password" placeholder={register ? 'At least 10 characters' : 'Your password'} value={values.password} onChange={(e) => setValues({ ...values, password: e.target.value })} />
+        {error && <div className="er" role="alert">{error}</div>}
+        <button className="btn navy bl" type="submit" disabled={busy}>{busy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}</button>
+        <button className="btn line bl" type="button" style={{ marginTop: 8 }} onClick={() => { setRegister(!register); setError(''); }}>{register ? 'Already registered? Sign in' : 'Create an account'}</button>
+        <p className="mute" style={{ fontSize: '11.5px', textAlign: 'center', margin: '12px 0 0' }}>
+          By continuing you agree to our Terms &amp; Privacy Policy
+        </p>
+      </form>
+    </div>
+  );
+}
+
+/* ---------- Video Call ---------- */
+function VideoCallPanel({ data }) {
+  const [done, setDone] = useState(false);
+  const [booked, setBooked] = useState({ slot: '', mobile: '' });
+  const [errors, setErrors] = useState({});
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const v = (n) => (fd.get(n) || '').trim();
+    const errs = {};
+    if (!v('name')) errs.name = 'Name is required';
+    if (!/^\d{10}$/.test(v('mobile'))) errs.mobile = 'Enter a valid mobile';
+    if (!v('slot')) errs.slot = 'Pick a slot';
+    setErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+    setBooked({ slot: v('slot'), mobile: v('mobile') });
+    setDone(true);
+  }
+
+  if (done) {
+    return (
+      <div className="ok" style={{ padding: '20px 16px', textAlign: 'center' }}>
+        <div className="tick"><Icon name="check" /></div>
+        <h3>Video call booked</h3>
+        <p>{booked.slot}. We&apos;ll WhatsApp you a link on +91 {booked.mobile}.</p>
+        <button className="btn navy bl" onClick={() => useUiStore.getState().closeModal()}>Done</button>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ padding: 16 }}>
+      <p className="mute" style={{ marginBottom: 14, fontSize: 13 }}>See the design live with our expert — free, no obligation</p>
+      {data?.name && <p className="mute" style={{ fontSize: 13, marginBottom: 10 }}>Product: {data.name}</p>}
+      <form noValidate onSubmit={handleSubmit}>
+        <ModalField name="name" label="Full name *" type="text" placeholder="Your name" error={errors.name} />
+        <ModalField name="mobile" label="Mobile number *" type="tel" placeholder="10-digit mobile" prefix="+91" inputMode="numeric" error={errors.mobile} />
+        <div className={`fld${errors.slot ? ' err' : ''}`} data-f="slot">
+          <label>Preferred slot *</label>
+          <div className="in">
+            <select name="slot" defaultValue="">
+              <option value="" disabled>Choose a slot</option>
+              <option>Today · 11 AM – 1 PM</option>
+              <option>Today · 4 PM – 6 PM</option>
+              <option>Tomorrow · 11 AM – 1 PM</option>
+              <option>Tomorrow · 4 PM – 8 PM</option>
+            </select>
+          </div>
+          {errors.slot && <div className="er">{errors.slot}</div>}
+        </div>
+        <button className="btn bl" style={{ background: 'var(--vid)', color: '#fff' }} type="submit">
+          <Icon name="video" className="s" /> Book video call
+        </button>
+      </form>
+    </div>
+  );
+}
+
+/* ---------- Ring Sizer ---------- */
+function RingSizerPanel() {
+  const rows = [[10, 15.9, 50], [12, 16.5, 52], [14, 17.2, 54], [16, 17.8, 56], [18, 18.5, 58], [20, 19.1, 60], [22, 19.8, 62], [24, 20.4, 64]];
+
+  return (
+    <div style={{ padding: 16 }}>
+      <p className="mute" style={{ marginBottom: 14, fontSize: 13 }}>
+        Find your ring size — or ask for a FREE ring sizer
+      </p>
+      <p style={{ fontSize: 13, color: 'var(--mute)' }}>
+        Wrap a strip of paper around your finger, mark the overlap and measure the length in mm. Match it to the circumference below.
+      </p>
+      <table className="sgtable">
+        <thead>
+          <tr><th>Indian size</th><th>Diameter (mm)</th><th>Circumference (mm)</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r[0]}><td><b>{r[0]}</b></td><td>{r[1]}</td><td>{r[2]}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      <a
+        className="btn gold bl"
+        style={{ marginTop: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+        target="_blank"
+        rel="noopener"
+        href={WA + encodeURIComponent('Hi Blumaq, please send me a FREE ring sizer.')}
+      >
+        <Icon name="wa" className="s" /> Request free ring sizer
+      </a>
+    </div>
+  );
+}
+
+/* ---------- Pincode ---------- */
+function PincodePanel() {
+  const [pin, setPin] = useState('');
+  const [result, setResult] = useState('');
+  const [error, setError] = useState('');
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    if (!/^[1-9]\d{5}$/.test(pin)) {
+      setError('Enter a valid 6-digit pincode');
+      return;
+    }
+    setError('');
+    storage.set('pin', pin);
+    const local = /^62/.test(pin);
+    const d = new Date();
+    d.setDate(d.getDate() + (local ? 2 : 5));
+    const dateStr = d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+    setResult(
+      `Delivery by ${dateStr}${local ? ' · Try at home available in Madurai' : ' · Free insured shipping'}`
+    );
+  }
+
+  return (
+    <div style={{ padding: 16 }}>
+      <p className="mute" style={{ marginBottom: 14, fontSize: 13 }}>Enter your pincode for delivery date &amp; try-at-home availability</p>
+      <form noValidate onSubmit={handleSubmit}>
+        <div className={`fld${error ? ' err' : ''}`} data-f="pin">
+          <label htmlFor="f-modal-pin">Pincode</label>
+          <div className="in">
+            <input
+              id="f-modal-pin"
+              type="tel"
+              placeholder="e.g. 625020"
+              inputMode="numeric"
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            />
+          </div>
+          {error && <div className="er">{error}</div>}
+        </div>
+        <button className="btn navy bl" type="submit">Check</button>
+      </form>
+      {result && (
+        <div style={{ marginTop: 12, fontSize: 13, color: 'var(--ok)' }}>
+          <Icon name="check" className="s" /> {result}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Enquiry ---------- */
+function EnquiryPanel({ data }) {
+  const showToast = useUiStore((s) => s.showToast);
+  const [done, setDone] = useState(false);
+  const [submitted, setSubmitted] = useState({ name: '', mobile: '', msg: '' });
+  const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const v = (n) => (fd.get(n) || '').trim();
+    const errs = {};
+    if (!v('name')) errs.name = 'Name is required';
+    if (!/^\d{10}$/.test(v('mobile'))) errs.mobile = 'Enter a valid mobile';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('email'))) errs.email = 'Enter a valid email';
+    if (!v('loc')) errs.loc = 'Location is required';
+    setErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+
+    const productInfo = data?.name ? ` about ${data.name} (${data.code})` : '';
+    const msg = `Hi Blumaq Diamonds, I would like to enquire${productInfo}.\nName: ${v('name')}\nMobile: ${v('mobile')}\nEmail: ${v('email')}\nLocation: ${v('loc')}`;
+    setSubmitting(true); setSubmitError('');
+    try {
+      const body = { name: v('name'), phone: v('mobile'), email: v('email'), location: v('loc'), message: '', whatsappOptIn: Boolean(fd.get('whatsappOptIn')) };
+      if (data?.code) {
+        await api.post('/enquiries/product', { ...body, productCode: data.code });
+      } else {
+        const generalBody = { name: body.name, phone: body.phone, email: body.email, location: body.location, message: body.message };
+        await api.post('/enquiries/general', generalBody);
+      }
+      setSubmitted({ name: v('name').split(' ')[0], mobile: v('mobile'), msg });
+      setDone(true);
+      showToast('Enquiry submitted');
+    } catch (error) {
+      setSubmitError(error?.response?.data?.error?.message || 'We could not send your enquiry. Please try again.');
+    } finally { setSubmitting(false); }
+  }
+
+  if (done) {
+    return (
+      <div className="ok" style={{ padding: '20px 16px', textAlign: 'center' }}>
+        <div className="tick"><Icon name="check" /></div>
+        <h3>Thank you, {submitted.name}!</h3>
+        <p>Your enquiry is received. We&apos;ll call you on +91 {submitted.mobile} shortly.</p>
+        <a className="btn wa bl" target="_blank" rel="noopener" href={WA + encodeURIComponent(submitted.msg)}>
+          <Icon name="wa" className="s" /> Also send on WhatsApp
+        </a>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ padding: 16 }}>
+      <p className="mute" style={{ marginBottom: 14, fontSize: 13 }}>Our diamond consultant will call you within 2 working hours</p>
+      {submitError && <p className="er" role="alert">{submitError}</p>}
+      <form noValidate onSubmit={handleSubmit}>
+        <ModalField name="name" label="Full name *" type="text" placeholder="Your name" error={errors.name} />
+        <ModalField name="mobile" label="Mobile number *" type="tel" placeholder="10-digit mobile" prefix="+91" inputMode="numeric" error={errors.mobile} />
+        <ModalField name="email" label="Email *" type="email" placeholder="you@email.com" error={errors.email} />
+        <ModalField name="loc" label="Location *" type="text" placeholder="City / Area" error={errors.loc} />
+        <label className="chk"><input type="checkbox" name="whatsappOptIn" defaultChecked /> Send me updates on WhatsApp</label>
+        <button className="btn gold bl" type="submit" disabled={submitting}>{submitting ? 'Sending…' : 'Submit enquiry'}</button>
+      </form>
+    </div>
+  );
+}
+
+/* ---------- Quick View ---------- */
+function QuickViewPanel({ data }) {
+  const addItem = useCartStore((s) => s.addItem);
+  const showToast = useUiStore((s) => s.showToast);
+  const closeModal = useUiStore((s) => s.closeModal);
+  const [product, setProduct] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!data?.code) return;
+    api.get(`/products/${data.code}`)
+      .then((res) => { setProduct(res.data?.data || null); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, [data?.code]);
+
+  if (loading) return <p className="mute" style={{ padding: 16 }}>Loading…</p>;
+  if (!product) return <p className="mute" style={{ padding: 16 }}>Product not found.</p>;
+
+  const imgSrc = assetUrl(product.images?.[0]?.asset || product.images?.[0] || product.thumbnail?.asset || product.thumbnail, 'm');
+  const pricePaise = product.pricePaise || 0;
+  const mrpPaise = product.compareAtPaise;
+
+  function handleAdd() {
+    addItem(product.sku || product.code);
+    showToast('Added to cart');
+  }
+
+  return (
+    <div style={{ display: 'grid', gap: 14, padding: 16 }}>
+      <div style={{ borderRadius: 12, overflow: 'hidden', background: 'var(--tile)', aspectRatio: '1' }}>
+        <img src={imgSrc} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      </div>
+      <div>
+        <h3 className="serif" style={{ fontSize: 22, color: 'var(--navy)' }}>{product.name}</h3>
+        <p className="mute" style={{ margin: '6px 0 10px', fontSize: 13 }}>{product.shortDescription || ''}</p>
+        <div className="pr" style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
+          <b style={{ fontSize: 22 }}>{formatPrice(pricePaise)}</b>
+          {mrpPaise > pricePaise && <s className="mute">{formatPrice(mrpPaise)}</s>}
+        </div>
+        <div className="buy" style={{ marginTop: 14 }}>
+          <button className="btn navy" onClick={handleAdd}>
+            <Icon name="bag" className="s" /> Add to cart
+          </button>
+          <Link className="btn gold" to={`/product/${product.slug || product.sku}`} onClick={closeModal}>
+            View details
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Voucher ---------- */
+function VoucherPanel() {
+  const closeModal = useUiStore((s) => s.closeModal);
+
+  return (
+    <div style={{ padding: 16 }}>
+      <p className="mute" role="status" style={{ marginBottom: 14, fontSize: 13 }}>
+        Voucher redemption is unavailable until discount eligibility and calculation rules are approved. No code will be applied to your cart.
+      </p>
+      <button className="btn line bl" type="button" onClick={closeModal}>Close</button>
+    </div>
+  );
+}
+
+/* ---------- Gift ---------- */
+function GiftPanel() {
+  const closeModal = useUiStore((s) => s.closeModal);
+  const showToast = useUiStore((s) => s.showToast);
+  const [errors, setErrors] = useState({});
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const v = (n) => (fd.get(n) || '').trim();
+    const errs = {};
+    if (!v('to')) errs.to = 'Recipient name is required';
+    if (!v('from')) errs.from = 'Your name is required';
+    setErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+    storage.set('gift', { to: v('to'), msg: v('msg').slice(0, 200), from: v('from') });
+    closeModal();
+    showToast('Gift message added');
+  }
+
+  const g = storage.get('gift', {});
+
+  return (
+    <div style={{ padding: 16 }}>
+      <p className="mute" style={{ marginBottom: 14, fontSize: 13 }}>Free gift wrap &amp; hand-written card</p>
+      <form noValidate onSubmit={handleSubmit}>
+        <ModalField name="to" label="To *" type="text" placeholder="Recipient name" defaultValue={g.to} error={errors.to} />
+        <ModalField name="msg" label="Message" type="textarea" placeholder="Write something special (max 200 characters)" defaultValue={g.msg} />
+        <ModalField name="from" label="From *" type="text" placeholder="Your name" defaultValue={g.from} error={errors.from} />
+        <button className="btn gold bl" type="submit">Save message</button>
+      </form>
+    </div>
+  );
+}
+
+/* ---------- Shared field component ---------- */
+function ModalField({ name, label, type, placeholder, prefix, inputMode, error, defaultValue, value, onChange }) {
+  const id = `f-modal-${name}`;
+  const fieldValue = value !== undefined ? { value, onChange } : { defaultValue: defaultValue || '' };
+  return (
+    <div className={`fld${error ? ' err' : ''}`} data-f={name}>
+      <label htmlFor={id}>{label}</label>
+      <div className={`in${type === 'textarea' ? ' ta' : ''}`}>
+        {prefix && <span className="pre">{prefix}</span>}
+        {type === 'textarea' ? (
+          <textarea id={id} name={name} placeholder={placeholder} {...fieldValue} />
+        ) : (
+          <input id={id} name={name} type={type} placeholder={placeholder} inputMode={inputMode} {...fieldValue} />
+        )}
+      </div>
+      {error && <div className="er">{error}</div>}
+    </div>
+  );
+}

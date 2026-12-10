@@ -1,0 +1,162 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import { assetUrl } from '@/utils/assets';
+import MediaImage from '@/components/ui/MediaImage';
+import { Icon } from '@/components/icons/Icons';
+import useUiStore from '@/stores/uiStore';
+import { STATIC_HERO } from '@/utils/fallbackData';
+
+const SLIDES = [
+  {
+    bgClass: '',
+    gemClass: 'hgem',
+    kick: 'Natural · IGI certified',
+    heading: 'Brilliance, <em>certified</em> for life',
+    headingTag: 'h1',
+    desc: 'Hand-set natural diamonds in 18K gold — crafted in Madurai, dosham-free and IGI certified.',
+    cta1: { text: 'Shop now', href: '/shop' },
+    cta2: { text: 'Enquire', action: 'enquiry' },
+  },
+  {
+    bgClass: 'teal',
+    gemClass: 'hgem neck',
+    kick: 'The bridal edit',
+    heading: 'Heirlooms for your <em>big day</em>',
+    headingTag: 'h2',
+    desc: 'Diamond necklaces, jhumkas and bangles made to be passed on.',
+    cta1: { text: 'Explore bridal', href: '/shop?tag=Bridal' },
+    cta2: { text: 'Video call', action: 'vcall' },
+  },
+  {
+    bgClass: 'model',
+    bgStyle: { objectPosition: '70% 22%' },
+    kick: 'Everyday diamonds',
+    heading: 'Light, lovely & <em>yours</em>',
+    headingTag: 'h2',
+    desc: 'Earrings and pendants for every day — starting at ₹17,986.',
+    cta1: { text: 'Shop earrings', href: '/shop?cat=earrings' },
+    cta2: { text: 'Under ₹25K', href: '/shop?price=u25' },
+  },
+];
+
+const INTERVAL = 6000;
+
+export default function HeroSlider({ banners = [] } = {}) {
+  const [current, setCurrent] = useState(0);
+  const timerRef = useRef(null);
+  const touchRef = useRef(null);
+  const openModal = useUiStore((s) => s.openModal);
+
+  const go = useCallback((n) => {
+    const idx = ((n % SLIDES.length) + SLIDES.length) % SLIDES.length;
+    setCurrent(idx);
+  }, []);
+
+  useEffect(() => {
+    clearTimeout(timerRef.current);
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    timerRef.current = setTimeout(() => go(current + 1), INTERVAL);
+    return () => clearTimeout(timerRef.current);
+  }, [current, go]);
+
+  function handleTouchStart(e) {
+    touchRef.current = e.touches[0].clientX;
+  }
+  function handleTouchEnd(e) {
+    if (touchRef.current === null) return;
+    const dx = e.changedTouches[0].clientX - touchRef.current;
+    if (Math.abs(dx) > 50) go(current + (dx < 0 ? 1 : -1));
+    touchRef.current = null;
+  }
+
+  function handleAction(action) {
+    if (action === 'enquiry') openModal('enquiry');
+    else if (action === 'vcall') openModal('vcall');
+  }
+
+  return (
+    <section className="hero">
+      <div
+        className="hs"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
+        {SLIDES.map((s, i) => {
+          const banner = banners.find((item) => item.displayOrder === i);
+          const gem = banner?.layout?.gemImage || (s.gemClass && banner?.image);
+          const scatter = assetUrl(banner?.layout?.scatterImage, 'l');
+          const fb = STATIC_HERO[i] || {};
+          const scatterSrc = scatter || fb.scatter;
+          return (
+            <div key={i} className={'hslide' + (i === current ? ' on' : '')}>
+              <div className="bg">
+                {s.bgStyle ? (
+                  <MediaImage asset={banner?.image} variant="l" fallback={fb.bg} style={s.bgStyle} />
+                ) : (
+                  <>
+                    <div className={'bgc' + (s.bgClass ? ' ' + s.bgClass : '')} />
+                    {scatterSrc && (
+                      <div className="scat" style={{ backgroundImage: `url(${scatterSrc})` }} />
+                    )}
+                  </>
+                )}
+              </div>
+              {s.gemClass && (
+                <MediaImage className={s.gemClass} asset={gem} variant="l" fallback={fb.gem} />
+              )}
+              <div className="tx">
+                <span className="kick">{s.kick}</span>
+                {s.headingTag === 'h1' ? (
+                  <h1 dangerouslySetInnerHTML={{ __html: s.heading }} />
+                ) : (
+                  <h2 dangerouslySetInnerHTML={{ __html: s.heading }} />
+                )}
+                <p>{s.desc}</p>
+                <div className="acts">
+                  {s.cta1.href ? (
+                    <Link className="btn gold" to={s.cta1.href}>
+                      {s.cta1.text} <Icon name="arr" className="s" />
+                    </Link>
+                  ) : (
+                    <button className="btn gold" onClick={() => handleAction(s.cta1.action)}>
+                      {s.cta1.text} <Icon name="arr" className="s" />
+                    </button>
+                  )}
+                  {s.cta2.href ? (
+                    <Link className="btn lt" to={s.cta2.href}>{s.cta2.text}</Link>
+                  ) : (
+                    <button className="btn lt" onClick={() => handleAction(s.cta2.action)}>
+                      {s.cta2.text}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="hdots">
+        {SLIDES.map((_, i) => (
+          <button
+            key={i}
+            aria-label={`Slide ${i + 1}`}
+            className={i === current ? 'on' : ''}
+            onClick={() => go(i)}
+          >
+            <i />
+          </button>
+        ))}
+      </div>
+
+      <div className="harr">
+        <button aria-label="Previous" onClick={() => go(current - 1)}>
+          <Icon name="arl" className="s" />
+        </button>
+        <button aria-label="Next" onClick={() => go(current + 1)}>
+          <Icon name="arr" className="s" />
+        </button>
+      </div>
+    </section>
+  );
+}
